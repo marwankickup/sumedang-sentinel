@@ -18,13 +18,20 @@ APC (2x capture weight) + MBT + drone + engineer — 12 draft points.
 
 ## Local results (Season 3 rules, 20 seeds, both sides)
 
-| Opponent | W-L |
-|---|---|
-| brawler | 26-14 |
-| holder | 21-19 |
-| hunter | 21-19 |
-| random | 36-4 |
-| starter | 28-12 |
+v2 (current ladder version, uploaded 21 Dec 2026): 112-48 (70.0%) over 160 games.
+
+| Opponent | v2 W-L | v1 W-L |
+|---|---|---|
+| brawler | 26-14 | 26-14 |
+| holder | 24-16 | 21-19 |
+| hunter | 28-12 | 21-19 |
+| random | 34-6 | 36-4 |
+
+v1 on the public ladder (20-21 Dec 2026): 31 ranked sets, 14W-14L-3D, rating 926 (house-starter: 851).
+v2 changes: MBT settles and fires earlier (near-halted instead of fully halted), focus fire prefers
+finishing low-hp targets, APC moves to the centre earlier and falls back when badly hurt, no orders
+during startup ticks, and chase goals are snapped to a 2-tile grid to reuse pathfinding fields.
+A scout-for-engineer draft variant was tested and rejected (55-59% local, collapsed vs hunter).
 
 Reproduce: download `arena-sim.mjs` and `local-test.mjs` from https://api.battle.training/sdk/, then run
 `node local-test.mjs controller.js --rules s3 --seeds 20 --vs brawler,holder,random,hunter`.

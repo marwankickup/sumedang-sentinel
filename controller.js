@@ -32,9 +32,11 @@ function nearestPassable(tx, ty) {
   }
   return [tx, ty];
 }
-// BFS distance field from goal tile (4-connected). Cached per goal tile.
+// BFS distance field from goal tile (4-connected). Cached per goal tile (2-tile snap for reuse).
 function fieldFor(gx, gy) {
-  const [tx, ty] = nearestPassable(Math.floor(gx / FP), Math.floor(gy / FP));
+  let [tx, ty] = nearestPassable(Math.floor(gx / FP), Math.floor(gy / FP));
+  tx &= ~1; ty &= ~1;
+  if (!passableTile(tx, ty)) { const n = nearestPassable(tx, ty); tx = n[0]; ty = n[1]; }
   const key = tx + "," + ty;
   if (fields[key]) return fields[key];
   const d = new Int32Array(W * H).fill(-1);
@@ -53,7 +55,7 @@ function fieldFor(gx, gy) {
   }
   // keep cache small
   const keys = Object.keys(fields);
-  if (keys.length > 6) delete fields[keys[0]];
+  if (keys.length > 10) delete fields[keys[0]];
   fields[key] = d;
   return d;
 }
@@ -122,6 +124,7 @@ globalThis.controller = {
   tick(o) {
     const tick = o.tick;
     const mine = o.units.filter(u => u.alive);
+    if (o.canMove === false) return { units: mine.map(u => ({ id: u.id })) };
     if (!spawnPt && mine.length) {
       // spawn approx: average start position (first ticks, canMove false)
       let sx = 0, sy = 0;
@@ -167,10 +170,10 @@ globalThis.controller = {
       // pre-position for the centre before it opens at tick 500; APC travel takes ~10-15 s
       const enemyNearCentre = memList.some(m => dist(m.x, m.y, centre.x, centre.y) < FP * 18);
       const centreFree = centre.owner !== (1 - side) || centre.state !== "held";
-      if (tick >= 260 && (centreFree || !enemyNearCentre || !leading)) apcGoal = centre;
+      if (tick >= 200 && (centreFree || !enemyNearCentre || !leading)) apcGoal = centre;
       else if (tick > 900 && !leading) apcGoal = centre;
       // if we already hold our flank alone, leave it scoring and take the centre
-      if (myFlank && myFlank.owner === side && myFlank.state === "held" && tick >= 200 && centreFree) apcGoal = centre;
+      if (myFlank && myFlank.owner === side && myFlank.state === "held" && tick >= 140 && centreFree) apcGoal = centre;
     }
     if (!apcGoal) apcGoal = { x: (W / 2) * FP, y: (H / 2) * FP, radius: FP * 3, weight: 1 };
 
@@ -182,7 +185,7 @@ globalThis.controller = {
       if (!anchor) break;
       const d = dist(anchor.x, anchor.y, m.x, m.y) / FP;
       if (d > 45) continue;
-      const s = threatRank(m.kind) * 10 - (m.hpFrac / FP) * 6 - d * 0.15 + (m.fresh ? 2 : 0);
+      const s = threatRank(m.kind) * 10 - (m.hpFrac / FP) * 14 - d * 0.15 + (m.fresh ? 2 : 0);
       if (s > focusScore) { focusScore = s; focus = m; }
     }
 
@@ -220,6 +223,8 @@ globalThis.controller = {
 
       if (!dodging) {
         if (u.kind === "apc") {
+          const hurtBad = u.hp / u.maxHp < 0.35 && aimTarget && myBest < FP * 18;
+          if (hurtBad && mbt) { driveTo(order, u, mbt.x, mbt.y, spec, FP * 3); } else {
           // park inside objective radius, biased toward map centre side
           const gx = apcGoal.x, gy = apcGoal.y;
           const arrived = driveTo(order, u, gx, gy, spec, (apcGoal.radius || FP * 3) * 0.55);
@@ -229,6 +234,7 @@ globalThis.controller = {
             const a = angleTo(aimTarget.x, aimTarget.y, u.x, u.y) + 1024;
             const rad = (a / FULL) * 2 * Math.PI;
             driveTo(order, u, gx + Math.cos(rad) * FP * 2, gy + Math.sin(rad) * FP * 2, spec, 0);
+          }
           }
         } else if (u.kind === "mbt") {
           if (u.ammo === 0 && spawnPt) {
@@ -241,7 +247,7 @@ globalThis.controller = {
             } else if (dTiles < 13) {
               // back off to keep range and front armor facing
               driveTo(order, u, u.x * 2 - aimTarget.x, u.y * 2 - aimTarget.y, spec, 0);
-            } else if (u.reload <= 5) {
+            } else if (u.reload <= 10) {
               order.throttle = 0; // settle: halted = zero dispersion at the firing tick
               const face = angleTo(u.x, u.y, aimTarget.x, aimTarget.y);
               const diff = angDiff(u.heading, face);
@@ -347,9 +353,9 @@ globalThis.controller = {
         const aimed = Math.abs(angDiff(u.turret, angleTo(u.x, u.y, px, py))) <= spec.gun.aimTolerance;
         const inRange = dist(u.x, u.y, aimTarget.x, aimTarget.y) <= spec.gun.maxRange;
         if (u.kind === "mbt") {
-          const halted = Math.abs(u.speed) < FP * 0.02;
-          if (u.reload === 0 && aimed && inRange && (halted || dTiles < 10) && u.ammo !== 0) order.fire = [Math.round(px), Math.round(py)];
-          if (u.reload <= 5 && inRange) order.throttle = 0; // settle before firing
+          const slowEnough = Math.abs(u.speed) < FP * 0.35;
+          if (u.reload === 0 && aimed && inRange && (slowEnough || dTiles < 14) && u.ammo !== 0) order.fire = [Math.round(px), Math.round(py)];
+          if (u.reload <= 10 && inRange) order.throttle = 0; // settle before firing
         } else {
           if (u.reload === 0 && aimed && inRange) order.fire = [Math.round(px), Math.round(py)];
         }
